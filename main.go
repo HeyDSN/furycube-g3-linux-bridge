@@ -1,23 +1,19 @@
-// furycube-g3-linux-bridge replaces the vendor's Windows helper for the Furycube G3 web driver.
-//
-// The web driver (https://www.bk-gmice.com) talks to a helper on ws://localhost:10086 using
-// hex text frames. This program speaks that protocol and forwards configuration reports to
-// the mouse's hidraw interface, so the official web UI works on Linux without Windows.
-//
-// Run it with sudo, open the web driver, change settings, close it again.
+// furycube-g3-linux-bridge is a standalone offline Linux control center for the Furycube G3
+// gaming mouse. It opens a native window (GTK3 + WebKit2GTK via runtime dlopen, with a
+// Chromium --app fallback) and sends HID feature reports directly over /dev/hidraw.
 package main
 
 import (
-	"encoding/hex"
+	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
+	"os/exec"
 	"os/signal"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -26,33 +22,69 @@ import (
 const (
 	listenPort      = "10086"
 	sysHidraw       = "/sys/class/hidraw"
-	helperVersion   = "0305" // major 3, minor 5: what the web driver expects from a current helper
-	g3DeviceID      = 0x66   // 102, "G3" in the web driver's device table
-	statusReportID  = 0x03   // heartbeat from the dongle: 03 66 41 <state> <battery %>
-	ackCmd          = 0x50
-	frameCmdPrefix  = 0xF0 // helper commands (version, bulk read); not HID reports
-	defaultOrigins  = "https://www.bk-gmice.com,https://bk-gmice.com"
+	g3DeviceID      = 0x66 // 102, Furycube G3 device identifier in receiver heartbeats
+	statusReportID  = 0x03 // input report from receiver: 03 66 41 <state> <battery %>
+	ackCmd          = 0x50 // input report from receiver: 03 66 50 <status> <report id>
 	scanInterval    = time.Second
 	hidReadBufBytes = 64
 )
 
-// Report IDs the bridge will forward. These are the settings the G3 page writes: DPI (4),
-// lighting/sleep (5), polling rate (6), buttons (8), macros (9) and the 0x0C control report.
-// Everything else, in particular the calibration/firmware reports (0xA0, 0x22), is refused.
+// Report IDs the app will forward to the mouse. Other reports, including bootloader/calibration
+// IDs such as 0x10, 0xA0, and 0x22, are refused by forwardLocked.
 var allowedReports = map[byte]bool{0x04: true, 0x05: true, 0x06: true, 0x08: true, 0x09: true, 0x0C: true}
 
+type hidAck struct {
+	reportID byte
+	ok       bool
+}
+
 type hub struct {
-	mu      sync.Mutex
-	clients map[*wsConn]struct{}
-	dev     *deviceInfo
-	file    *os.File
-	status  []byte // last presence frame, replayed to new clients
-	verbose bool
-	writeFn func(*os.File, []byte) error // setFeature; replaceable in tests
+	mu            sync.Mutex
+	writeMu       sync.Mutex // serializes HID writes without holding mu during waits
+	lastWrite     time.Time
+	minWriteGap   time.Duration
+	ackTimeout    time.Duration
+	ackCh         chan hidAck
+	dev           *deviceInfo
+	file          *os.File
+	status        []byte // latest receiver presence frame
+	seen          time.Time
+	permDenied    bool
+	verbose       bool
+	writeFn       func(*os.File, []byte) error // setFeature; replaceable in tests
+	nudgeCh       chan struct{}
+	authStatusFn  func() (elevating, canElevate bool, authErr string)
+	requestAuthFn func() error
 }
 
 func newHub(verbose bool) *hub {
-	return &hub{clients: map[*wsConn]struct{}{}, verbose: verbose, writeFn: setFeature}
+	return &hub{
+		ackCh:   make(chan hidAck, 4),
+		verbose: verbose,
+		writeFn: setFeature,
+		nudgeCh: make(chan struct{}, 1),
+	}
+}
+
+func (h *hub) enableWritePacing() {
+	h.writeMu.Lock()
+	h.minWriteGap = 350 * time.Millisecond
+	h.ackTimeout = 600 * time.Millisecond
+	h.writeMu.Unlock()
+}
+
+func (h *hub) notifyAck(reportID byte, ok bool) {
+	select {
+	case h.ackCh <- hidAck{reportID: reportID, ok: ok}:
+	default:
+	}
+}
+
+func (h *hub) nudge() {
+	select {
+	case h.nudgeCh <- struct{}{}:
+	default:
+	}
 }
 
 func (h *hub) vlog(format string, args ...any) {
@@ -61,63 +93,15 @@ func (h *hub) vlog(format string, args ...any) {
 	}
 }
 
-func (h *hub) addClient(c *wsConn) {
-	h.mu.Lock()
-	h.clients[c] = struct{}{}
-	status := h.status
-	h.mu.Unlock()
-	c.writeText(helperVersion)
-	if status != nil {
-		c.writeText(hex.EncodeToString(status))
-	}
-}
-
-func (h *hub) removeClient(c *wsConn) {
-	h.mu.Lock()
-	delete(h.clients, c)
-	h.mu.Unlock()
-}
-
-func (h *hub) broadcast(frame []byte) {
-	h.mu.Lock()
-	clients := make([]*wsConn, 0, len(h.clients))
-	for c := range h.clients {
-		clients = append(clients, c)
-	}
-	h.mu.Unlock()
-	h.vlog("-> clients %x", frame)
-	text := hex.EncodeToString(frame)
-	for _, c := range clients {
-		c.writeText(text)
-	}
-}
-
-// handleText processes one frame from the web driver and replies on the same connection.
-func (h *hub) handleText(c *wsConn, text []byte) {
-	frame, err := hex.DecodeString(strings.TrimSpace(string(text)))
-	if err != nil || len(frame) < 3 {
-		h.vlog("ignored malformed frame %q", text)
-		return
-	}
-	h.vlog("<- web    %x", frame)
-	if frame[0] == frameCmdPrefix {
-		// F0 <conn> <dev> <cmd> 00: version/bulk-read requests. The G3 page does not use them
-		// (it is on the driver's "no read-back" list), and the mouse offers no read path we know.
-		return
-	}
-	conn, dev, report := frame[0], frame[1], frame[2:]
-	ok := h.forward(dev, report)
-	status := byte(0)
-	if !ok {
-		status = 1
-	}
-	c.writeText(hex.EncodeToString([]byte{conn, dev, ackCmd, status, 0}))
-}
-
-// forward writes one configuration report to the mouse. The web driver builds buffers a few
-// bytes longer than the report, so the payload is cut or zero-padded to the exact size the
-// device's descriptor declares for that report ID.
+// forward writes one configuration report to the mouse, cutting or zero-padding the payload
+// to the exact size the device's report descriptor declares for that report ID.
 func (h *hub) forward(dev byte, report []byte) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.forwardLocked(dev, report)
+}
+
+func (h *hub) forwardLocked(dev byte, report []byte) bool {
 	if dev != g3DeviceID {
 		log.Printf("refused: unsupported device id %#x", dev)
 		return false
@@ -127,9 +111,7 @@ func (h *hub) forward(dev byte, report []byte) bool {
 		log.Printf("refused: report %#x not on the allow list", id)
 		return false
 	}
-	h.mu.Lock()
 	file, info := h.file, h.dev
-	h.mu.Unlock()
 	if file == nil {
 		log.Printf("dropped report %#x: mouse not connected", id)
 		return false
@@ -149,12 +131,16 @@ func (h *hub) forward(dev byte, report []byte) bool {
 	return true
 }
 
-// monitor keeps the hidraw node open while the mouse is plugged in and relays its
-// heartbeat (connection + battery) to the web driver as presence frames.
+// monitor keeps the hidraw node open while the mouse is attached and tracks heartbeats/ACKs.
 func (h *hub) monitor() {
 	var lastErr string
-	for {
-		time.Sleep(scanInterval)
+	for first := true; ; first = false {
+		if !first {
+			select {
+			case <-time.After(scanInterval):
+			case <-h.nudgeCh:
+			}
+		}
 		h.mu.Lock()
 		attached := h.file != nil
 		h.mu.Unlock()
@@ -163,12 +149,19 @@ func (h *hub) monitor() {
 		}
 		info := findDevice(sysHidraw)
 		if info == nil {
+			h.mu.Lock()
+			h.permDenied = false
+			h.mu.Unlock()
 			continue
 		}
 		f, err := os.OpenFile(info.path, os.O_RDWR, 0)
 		if err != nil {
+			denied := errors.Is(err, os.ErrPermission)
+			h.mu.Lock()
+			h.permDenied = denied
+			h.mu.Unlock()
 			if msg := err.Error(); msg != lastErr {
-				log.Printf("cannot open %s: %v (run the bridge with sudo)", info.path, err)
+				log.Printf("cannot open %s: %v (click Unlock Device in the app, or run with sudo)", info.path, err)
 				lastErr = msg
 			}
 			continue
@@ -176,10 +169,85 @@ func (h *hub) monitor() {
 		lastErr = ""
 		h.mu.Lock()
 		h.file, h.dev = f, info
+		h.permDenied = false
 		h.mu.Unlock()
 		log.Printf("mouse attached on %s", info.path)
 		go h.readLoop(f, info)
 	}
+}
+
+func reportSizeOK(reportID byte, devSize, payloadLen int) bool {
+	if devSize <= 0 {
+		return false
+	}
+	if devSize == payloadLen {
+		return true
+	}
+	// Wired mode (1d57:2266) omits trailing zero-padding bytes present on the 2.4 GHz receiver.
+	return (reportID == 0x04 && devSize == 52 && payloadLen == 56) ||
+		(reportID == 0x05 && devSize == 13 && payloadLen == 15)
+}
+
+func (h *hub) sendPacedReport(dev byte, report []byte, requireConnected bool) (int, string) {
+	h.writeMu.Lock()
+	defer h.writeMu.Unlock()
+
+	if h.minWriteGap > 0 && !h.lastWrite.IsZero() {
+		if wait := h.minWriteGap - time.Since(h.lastWrite); wait > 0 {
+			time.Sleep(wait)
+		}
+	}
+	// Drain stale ACKs before issuing a new report.
+	for {
+		select {
+		case <-h.ackCh:
+		default:
+			goto drained
+		}
+	}
+drained:
+	h.mu.Lock()
+	if requireConnected && !h.guiStatusLocked().Connected {
+		h.mu.Unlock()
+		return http.StatusConflict, "Connect the receiver or USB cable and wake the mouse."
+	}
+	if requireConnected && (h.dev == nil || !reportSizeOK(report[0], h.dev.sizes[report[0]], len(report))) {
+		h.mu.Unlock()
+		return http.StatusServiceUnavailable, "Could not send settings to the mouse. Check the connection and bridge log."
+	}
+	ok := h.forwardLocked(dev, report)
+	isWireless := h.dev != nil && h.dev.conn == connWireless
+	if ok {
+		h.lastWrite = time.Now()
+	}
+	h.mu.Unlock()
+	if !ok {
+		return http.StatusServiceUnavailable, "Could not send settings to the mouse. Check the connection and bridge log."
+	}
+
+	if isWireless && h.ackTimeout > 0 {
+		deadline := time.NewTimer(h.ackTimeout)
+		defer deadline.Stop()
+		for {
+			select {
+			case ack := <-h.ackCh:
+				if ack.reportID != report[0] {
+					continue
+				}
+				if !ack.ok {
+					log.Printf("mouse NACKed report %#x", report[0])
+				}
+				time.Sleep(80 * time.Millisecond)
+				h.lastWrite = time.Now()
+				return http.StatusNoContent, ""
+			case <-deadline.C:
+				h.vlog("timeout waiting for ack on report %#x", report[0])
+				h.lastWrite = time.Now()
+				return http.StatusNoContent, ""
+			}
+		}
+	}
+	return http.StatusNoContent, ""
 }
 
 func (h *hub) readLoop(f *os.File, info *deviceInfo) {
@@ -189,76 +257,56 @@ func (h *hub) readLoop(f *os.File, info *deviceInfo) {
 		if err != nil {
 			break
 		}
-		if n >= 5 && buf[0] == statusReportID && buf[1] == g3DeviceID {
+		if n >= 5 && buf[0] == statusReportID && buf[1] == g3DeviceID && buf[2] == 0x41 {
 			frame := append([]byte{info.conn, 0x01}, buf[1:5]...)
 			h.mu.Lock()
 			h.status = frame
+			h.seen = time.Now()
 			h.mu.Unlock()
-			h.broadcast(frame)
+		} else if n >= 5 && buf[0] == statusReportID && buf[1] == g3DeviceID && buf[2] == ackCmd {
+			h.notifyAck(buf[4], buf[3] == 0)
+			h.vlog("<- ack report %#x status=%d", buf[4], buf[3])
 		}
 	}
 	f.Close()
 	h.mu.Lock()
 	h.file, h.dev, h.status = nil, nil, nil
+	h.seen = time.Time{}
 	h.mu.Unlock()
 	log.Printf("mouse detached")
-	h.broadcast([]byte{info.conn, 0x00, g3DeviceID})
-}
-
-func (h *hub) serve(originOK func(string) bool) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		c, err := upgrade(w, r, originOK)
-		if err != nil {
-			log.Printf("rejected connection from %s: %v", r.RemoteAddr, err)
-			return
-		}
-		defer c.close()
-		log.Printf("web driver connected (%s)", r.Header.Get("Origin"))
-		h.addClient(c)
-		defer h.removeClient(c)
-		for {
-			msg, err := c.readMessage()
-			if err != nil {
-				log.Printf("web driver disconnected")
-				return
-			}
-			h.handleText(c, msg)
-		}
-	}
-}
-
-func originPolicy(extra string) func(string) bool {
-	allowed := map[string]bool{}
-	for _, o := range strings.Split(defaultOrigins+","+extra, ",") {
-		if o = strings.TrimSpace(o); o != "" {
-			allowed[strings.TrimSuffix(o, "/")] = true
-		}
-	}
-	return func(origin string) bool {
-		if allowed[origin] {
-			return true
-		}
-		u, err := url.Parse(origin)
-		return err == nil && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1")
-	}
 }
 
 func main() {
-	verbose := flag.Bool("v", false, "log every frame")
-	extra := flag.String("allow-origin", "", "extra comma-separated Origins allowed to connect")
-	asUser := flag.String("user", "", "when started as root: user to run the bridge as (default: the sudo caller)")
+	verbose := flag.Bool("v", false, "log HID reports and window diagnostics")
+	asUser := flag.String("user", "", "when started as root: user to run the app as (default: the sudo caller)")
+	web := flag.Bool("web", false, "serve the configuration panel in a browser instead of opening a standalone window")
+	aclHelperMode := flag.Bool("acl-helper", false, "internal: grant temporary hidraw ACLs for the invoking user")
 	flag.Parse()
 
-	// Under sudo, root only grants temporary hidraw access; the bridge runs as the caller.
+	if *aclHelperMode {
+		os.Exit(runACLHelper())
+	}
+	// Under sudo, root only grants temporary hidraw access; the app runs as the caller.
 	if os.Geteuid() == 0 {
 		os.Exit(runBroker(*asUser))
 	}
 
 	h := newHub(*verbose)
-	go h.monitor()
-	srv := &http.Server{Handler: h.serve(originPolicy(*extra))}
+	h.enableWritePacing()
+	var aclClient *aclHelper
+	if os.Getenv("FURYCUBE_BROKERED") == "" && !canOpenMouseWithoutRoot(sysHidraw) {
+		aclClient = newACLHelper()
+		defer aclClient.stop()
+		h.authStatusFn = aclClient.status
+		h.requestAuthFn = func() error {
+			return aclClient.start(h.nudge, nil)
+		}
+	}
 
-	// Browsers resolve "localhost" to either family, so listen on both loopbacks.
+	go h.monitor()
+	srv := &http.Server{Handler: h.guiHandler(), ReadHeaderTimeout: 5 * time.Second}
+
+	// Listen on both loopback families so localhost resolves consistently.
 	var listened int
 	for _, addr := range []string{"127.0.0.1:" + listenPort, "[::1]:" + listenPort} {
 		l, err := net.Listen("tcp", addr)
@@ -270,12 +318,34 @@ func main() {
 		go srv.Serve(l)
 	}
 	if listened == 0 {
-		fmt.Fprintln(os.Stderr, "could not listen on port "+listenPort+" (is the vendor helper or another bridge running?)")
+		fmt.Fprintln(os.Stderr, "could not listen on port "+listenPort+" (is another instance already running?)")
 		os.Exit(1)
 	}
-	log.Printf("furycube-g3-linux-bridge ready on ws://localhost:%s, open https://www.bk-gmice.com", listenPort)
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
-	<-sig
+	stopCh := make(chan struct{})
+	go func() {
+		<-sig
+		close(stopCh)
+	}()
+
+	panelURL := "http://127.0.0.1:" + listenPort + "/"
+	log.Printf("Furycube G3 panel ready at http://localhost:%s/", listenPort)
+	if !*web {
+		if opened, _ := openGUIWindow(panelURL, *verbose, stopCh); opened {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			_ = srv.Shutdown(ctx)
+			return
+		}
+		if hasGraphicalSession() {
+			_ = exec.Command("xdg-open", panelURL).Start()
+		}
+	}
+
+	<-stopCh
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_ = srv.Shutdown(ctx)
 }

@@ -2,8 +2,11 @@ package main
 
 import (
 	"errors"
+	"net"
 	"os"
+	"os/user"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 )
@@ -137,5 +140,78 @@ func TestInvokingUser(t *testing.T) {
 	t.Setenv("SUDO_UID", "0")
 	if _, _, err := invokingUser(""); err == nil {
 		t.Error("SUDO_UID=0 must be refused (never serve the network as root)")
+	}
+}
+
+func TestBrokerChildEnv(t *testing.T) {
+	rd := t.TempDir()
+	lockPath := filepath.Join(rd, "wayland-0.lock")
+	if err := os.WriteFile(lockPath, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Create a real unix socket so os.ModeSocket check passes.
+	sockDir, err := os.MkdirTemp("/tmp", "fc-wl-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(sockDir) })
+	os.WriteFile(filepath.Join(sockDir, "wayland-0.lock"), nil, 0o600)
+	sockPath := filepath.Join(sockDir, "wayland-1")
+	ln, err := net.Listen("unix", sockPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+
+	u := &user.User{Username: "alice", HomeDir: "/home/alice"}
+	env := brokerChildEnv([]string{"PATH=/usr/bin"}, u, sockDir)
+	for k, want := range map[string]string{
+		"FURYCUBE_BROKERED": "1",
+		"HOME":              "/home/alice",
+		"USER":              "alice",
+		"XDG_RUNTIME_DIR":   sockDir,
+		"WAYLAND_DISPLAY":   "wayland-1",
+	} {
+		if got := getEnvValue(env, k); got != want {
+			t.Errorf("%s=%q, want %q", k, got, want)
+		}
+	}
+}
+
+func TestRunACLHelperRefusesNonRoot(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("running as root")
+	}
+	if code := runACLHelper(); code == 0 {
+		t.Error("runACLHelper must refuse to run as non-root")
+	}
+}
+
+func TestEnsureDesktopIcon(t *testing.T) {
+	base := t.TempDir()
+	pngPath, ok := ensureDesktopIcon(base)
+	if !ok {
+		t.Fatal("ensureDesktopIcon returned ok=false")
+	}
+	wantSVG := filepath.Join(base, "icons", "hicolor", "scalable", "apps", "furycube-g3.svg")
+	wantPNG := filepath.Join(base, "icons", "hicolor", "256x256", "apps", "furycube-g3.png")
+	wantDesktop := filepath.Join(base, "applications", "furycube-g3.desktop")
+	if pngPath != wantPNG {
+		t.Errorf("pngPath=%q, want %q", pngPath, wantPNG)
+	}
+	for _, p := range []string{wantSVG, wantPNG, wantDesktop} {
+		if st, err := os.Stat(p); err != nil || st.Size() == 0 {
+			t.Errorf("missing or empty %s: %v", p, err)
+		}
+	}
+	desktop, err := os.ReadFile(wantDesktop)
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := string(desktop)
+	for _, want := range []string{"StartupWMClass=furycube-g3", "Icon=" + wantPNG} {
+		if !strings.Contains(content, want) {
+			t.Errorf("desktop file missing %q:\n%s", want, content)
+		}
 	}
 }

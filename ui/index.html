@@ -1,0 +1,538 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Furycube G3 Control Center</title>
+  <link rel="icon" type="image/svg+xml" href="/icon.svg">
+  <link rel="icon" type="image/png" href="/icon.png">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="24" height="24" fill="none">
+            <rect x="3" y="3" width="26" height="26" rx="7" stroke="currentColor" stroke-width="2" />
+            <path d="M10 11.5h12M10 16h8M10 20.5h10" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+            <circle cx="21.5" cy="16" r="2" fill="var(--dpi-color)" />
+          </svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-title">FURYCUBE <strong>G3</strong></span>
+          <span class="brand-sub">CONTROL CENTER</span>
+        </div>
+      </div>
+
+      <section class="device-card" aria-live="polite">
+        <div class="device-card-top">
+          <span class="status-pill" id="connection" data-state="connecting">Connecting…</span>
+          <span class="conn-mode" id="conn-mode">—</span>
+        </div>
+        <div class="battery-row" id="battery-row" hidden>
+          <div class="battery-icon" aria-hidden="true">
+            <div class="battery-fill" id="battery-fill"></div>
+          </div>
+          <span class="battery-label" id="battery-text">—%</span>
+        </div>
+      </section>
+
+      <nav class="nav" aria-label="Configuration sections">
+        <button type="button" class="nav-btn is-active" data-tab="buttons" aria-selected="true">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="6" y="3" width="12" height="18" rx="6" />
+            <path d="M12 3v7M6 10h12" />
+          </svg>
+          <span>Buttons</span>
+        </button>
+        <button type="button" class="nav-btn" data-tab="performance" aria-selected="false">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 14l4-4" />
+            <path d="M3.34 19a10 10 0 1 1 17.32 0" />
+            <circle cx="12" cy="14" r="1.5" fill="currentColor" />
+          </svg>
+          <span>Performance</span>
+        </button>
+        <button type="button" class="nav-btn" data-tab="profiles" aria-selected="false">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z" />
+            <path d="M12 12l8-4.5M12 12v9M12 12L4 7.5" />
+          </svg>
+          <span>Profiles</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="mini-stat">
+          <span class="mini-label">Active DPI</span>
+          <span class="mini-value">
+            <span class="dpi-dot" id="sidebar-dpi-dot"></span>
+            <span id="sidebar-dpi-value">1600</span>
+          </span>
+        </div>
+        <div class="mini-stat">
+          <span class="mini-label">Polling Rate</span>
+          <span class="mini-value" id="sidebar-polling-value">1000 Hz · 1ms</span>
+        </div>
+        <div class="mini-stat">
+          <span class="mini-label">Debounce</span>
+          <span class="mini-value" id="sidebar-debounce-value">8 ms</span>
+        </div>
+      </div>
+    </aside>
+
+    <main class="workspace">
+      <div class="auth-banner" id="auth-banner" hidden role="alert">
+        <div class="auth-banner-content">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="4" y="11" width="16" height="10" rx="2" />
+            <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+          </svg>
+          <div>
+            <strong id="auth-title">Permission required</strong>
+            <p id="auth-desc">Allow temporary access to your Furycube G3 receiver to apply changes.</p>
+          </div>
+        </div>
+        <button type="button" class="btn btn-primary" id="auth-btn">Unlock Device</button>
+      </div>
+
+      <!-- VIEW 1: BUTTONS -->
+      <section class="view is-active" id="view-buttons" aria-labelledby="buttons-heading">
+        <header class="view-header">
+          <div>
+            <h1 id="buttons-heading">Button Mapping</h1>
+            <p class="view-sub">Click any button on the mouse or a callout badge to reassign it.</p>
+          </div>
+          <div class="header-actions">
+            <button type="button" class="btn btn-ghost" id="btn-reset-buttons">Reset Defaults</button>
+          </div>
+        </header>
+
+        <div class="buttons-layout">
+          <div class="mouse-stage">
+            <div class="mouse-glow" aria-hidden="true"></div>
+            <div class="mouse-views">
+              <!-- Top View with Callouts -->
+              <div class="top-view-wrap">
+                <div class="callout-col callout-left">
+                  <button type="button" class="callout is-selected" data-btn-index="0">
+                    <span class="callout-name">Left Click</span>
+                    <span class="callout-action" id="callout-action-0">Left click</span>
+                  </button>
+                  <button type="button" class="callout" data-btn-index="7">
+                    <span class="callout-name">Scroll Up</span>
+                    <span class="callout-action" id="callout-action-7">Scroll up</span>
+                  </button>
+                  <button type="button" class="callout" data-btn-index="2">
+                    <span class="callout-name">Middle Click</span>
+                    <span class="callout-action" id="callout-action-2">Middle click</span>
+                  </button>
+                  <button type="button" class="callout" data-btn-index="6">
+                    <span class="callout-name">Scroll Down</span>
+                    <span class="callout-action" id="callout-action-6">Scroll down</span>
+                  </button>
+                </div>
+
+                <div class="mouse-svg-box">
+                  <svg class="mouse-svg" id="mouse-top-svg" viewBox="0 0 260 400" role="img" aria-label="Furycube G3 top view">
+                    <defs>
+                      <linearGradient id="shellGrad" x1="0" y1="0" x2="1" y2="1">
+                        <stop offset="0%" stop-color="#2c3144" />
+                        <stop offset="48%" stop-color="#1b1e2b" />
+                        <stop offset="100%" stop-color="#11131c" />
+                      </linearGradient>
+                      <linearGradient id="lmbGrad" x1="0" y1="0" x2="0.4" y2="1">
+                        <stop offset="0%" stop-color="#32384f" />
+                        <stop offset="100%" stop-color="#1f2332" />
+                      </linearGradient>
+                      <linearGradient id="rmbGrad" x1="1" y1="0" x2="0.6" y2="1">
+                        <stop offset="0%" stop-color="#32384f" />
+                        <stop offset="100%" stop-color="#1f2332" />
+                      </linearGradient>
+                      <linearGradient id="palmGrad" x1="0.5" y1="0" x2="0.5" y2="1">
+                        <stop offset="0%" stop-color="#242838" />
+                        <stop offset="70%" stop-color="#171a26" />
+                        <stop offset="100%" stop-color="#10121a" />
+                      </linearGradient>
+                      <linearGradient id="wheelGrad" x1="0" y1="0" x2="1" y2="0">
+                        <stop offset="0%" stop-color="#11131b" />
+                        <stop offset="50%" stop-color="#343b52" />
+                        <stop offset="100%" stop-color="#11131b" />
+                      </linearGradient>
+                      <radialGradient id="ledHalo" cx="50%" cy="50%" r="50%">
+                        <stop offset="0%" stop-color="var(--dpi-color)" stop-opacity="0.7" />
+                        <stop offset="55%" stop-color="var(--dpi-color)" stop-opacity="0.18" />
+                        <stop offset="100%" stop-color="var(--dpi-color)" stop-opacity="0" />
+                      </radialGradient>
+                    </defs>
+
+                    <!-- Soft base shadow -->
+                    <ellipse cx="130" cy="368" rx="76" ry="18" fill="#000" opacity="0.45" />
+
+                    <!-- Outer mouse silhouette -->
+                    <path class="mouse-body"
+                      d="M130 24
+                         C178 24 210 56 213 114
+                         L214 148
+                         C215 170 207 198 212 232
+                         C219 282 212 332 184 358
+                         C168 372 150 378 130 378
+                         C110 378 92 372 76 358
+                         C48 332 41 282 48 232
+                         C53 198 45 170 46 148
+                         L47 114
+                         C50 56 82 24 130 24Z"
+                      fill="url(#shellGrad)" stroke="#3d445f" stroke-width="1.6" />
+
+                    <!-- Inner palm deck -->
+                    <path
+                      d="M126 164
+                         C126 160 134 160 134 164
+                         L134 176
+                         C158 176 184 174 202 162
+                         C204 195 200 220 204 244
+                         C209 288 202 328 177 350
+                         C163 363 147 368 130 368
+                         C113 368 97 363 83 350
+                         C58 328 51 288 56 244
+                         C60 220 56 195 58 162
+                         C76 174 102 176 126 176Z"
+                      fill="url(#palmGrad)" stroke="#2b3044" stroke-width="1" />
+
+                    <!-- Left Mouse Button (index 0) -->
+                    <path class="svg-hotspot is-selected" data-btn-index="0"
+                      d="M126 30
+                         C86 30 56 60 54 114
+                         L53 153
+                         C72 166 98 168 126 168
+                         L126 135
+                         C113 134 109 124 109 102
+                         L109 78
+                         C109 62 114 54 126 53Z"
+                      fill="url(#lmbGrad)" stroke="#3d445f" stroke-width="1.2" />
+
+                    <!-- Right Mouse Button (index 1) -->
+                    <path class="svg-hotspot" data-btn-index="1"
+                      d="M134 30
+                         C174 30 204 60 206 114
+                         L207 153
+                         C188 166 162 168 134 168
+                         L134 135
+                         C147 134 151 124 151 102
+                         L151 78
+                         C151 62 146 54 134 53Z"
+                      fill="url(#rmbGrad)" stroke="#3d445f" stroke-width="1.2" />
+
+                    <!-- Subtle comfort grooves on LMB/RMB -->
+                    <path d="M88 48 C82 78 82 114 86 146" stroke="#48506e" stroke-width="0.9" fill="none" opacity="0.35" pointer-events="none" />
+                    <path d="M172 48 C178 78 178 114 174 146" stroke="#48506e" stroke-width="0.9" fill="none" opacity="0.35" pointer-events="none" />
+
+                    <!-- Wheel well cavity -->
+                    <rect x="114" y="57" width="32" height="76" rx="13" fill="#0b0d14" stroke="#2d3348" stroke-width="1.2" />
+
+                    <!-- Live DPI LED glow around scroll wheel -->
+                    <ellipse class="wheel-glow" cx="130" cy="95" rx="30" ry="38" fill="url(#ledHalo)" pointer-events="none" />
+                    <rect x="117" y="62" width="26" height="66" rx="10" fill="none" stroke="var(--dpi-color)" stroke-width="1.4" opacity="0.85" pointer-events="none" />
+
+                    <!-- Scroll wheel housing / Middle click (index 2) -->
+                    <rect class="svg-hotspot" data-btn-index="2" x="120" y="68" width="20" height="54" rx="8" fill="url(#wheelGrad)" stroke="#4c5575" stroke-width="1" />
+                    <!-- Wheel treads -->
+                    <g stroke="#0e1017" stroke-width="1.5" pointer-events="none" opacity="0.85">
+                      <line x1="122" y1="80" x2="138" y2="80" />
+                      <line x1="122" y1="86" x2="138" y2="86" />
+                      <line x1="122" y1="92" x2="138" y2="92" />
+                      <line x1="122" y1="98" x2="138" y2="98" />
+                      <line x1="122" y1="104" x2="138" y2="104" />
+                      <line x1="122" y1="110" x2="138" y2="110" />
+                    </g>
+
+                    <!-- Scroll Up hotspot (index 7) -->
+                    <path class="svg-hotspot svg-hotspot-scroll" data-btn-index="7"
+                      d="M120 62 C120 58 140 58 140 62 L140 76 L120 76 Z"
+                      fill="transparent" />
+                    <path d="M126 67 L130 63 L134 67" stroke="var(--dpi-color)" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round" opacity="0.9" pointer-events="none" />
+
+                    <!-- Scroll Down hotspot (index 6) -->
+                    <path class="svg-hotspot svg-hotspot-scroll" data-btn-index="6"
+                      d="M120 114 L140 114 L140 128 C140 132 120 132 120 128 Z"
+                      fill="transparent" />
+                    <path d="M126 123 L130 127 L134 123" stroke="var(--dpi-color)" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round" opacity="0.9" pointer-events="none" />
+
+                    <!-- Central DPI button (index 5) -->
+                    <rect class="svg-hotspot" data-btn-index="5" x="121" y="142" width="18" height="34" rx="7" fill="#2a3044" stroke="#525c7f" stroke-width="1.2" />
+                    <circle cx="130" cy="159" r="2.6" fill="var(--dpi-color)" pointer-events="none" />
+
+                    <!-- Subtle side grip strips on left edge (reference to side buttons) -->
+                    <path class="svg-hotspot svg-side-lip" data-btn-index="4" d="M46 132 C42 135 42 162 46 167 L51 165 L51 134 Z" fill="#2a3045" stroke="#48516e" stroke-width="1" />
+                    <path class="svg-hotspot svg-side-lip" data-btn-index="3" d="M46 175 C42 178 42 206 46 211 L51 209 L51 177 Z" fill="#2a3045" stroke="#48516e" stroke-width="1" />
+
+                    <!-- Minimal Furycube palm emblem -->
+                    <g opacity="0.72" pointer-events="none">
+                      <path d="M130 278 L150 290 L150 314 L130 326 L110 314 L110 290 Z" fill="none" stroke="#566185" stroke-width="1.4" />
+                      <path d="M130 278 L130 302 M150 290 L130 302 M110 290 L130 302" fill="none" stroke="var(--dpi-color)" stroke-width="1.3" opacity="0.7" />
+                      <text x="130" y="346" text-anchor="middle" fill="#6b7494" font-size="10" font-weight="700" letter-spacing="2.4">G3</text>
+                    </g>
+
+                    <!-- Subtle front split line -->
+                    <line x1="130" y1="24" x2="130" y2="57" stroke="#131622" stroke-width="1.4" pointer-events="none" />
+                  </svg>
+                </div>
+
+                <div class="callout-col callout-right">
+                  <button type="button" class="callout" data-btn-index="1">
+                    <span class="callout-name">Right Click</span>
+                    <span class="callout-action" id="callout-action-1">Right click</span>
+                  </button>
+                  <button type="button" class="callout" data-btn-index="5">
+                    <span class="callout-name">DPI Button</span>
+                    <span class="callout-action" id="callout-action-5">DPI cycle</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Left Side Profile Inset for Forward & Back buttons -->
+              <div class="side-profile-card">
+                <div class="side-profile-header">
+                  <span class="side-profile-label">Left Side Profile</span>
+                  <div class="side-callout-pills">
+                    <button type="button" class="callout callout-compact" data-btn-index="4">
+                      <span class="callout-name">Forward</span>
+                      <span class="callout-action" id="callout-action-4">Forward</span>
+                    </button>
+                    <button type="button" class="callout callout-compact" data-btn-index="3">
+                      <span class="callout-name">Back</span>
+                      <span class="callout-action" id="callout-action-3">Back</span>
+                    </button>
+                  </div>
+                </div>
+                <svg class="mouse-side-svg" viewBox="0 0 360 112" role="img" aria-label="Furycube G3 left side profile">
+                  <defs>
+                    <linearGradient id="sideShellGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stop-color="#30364c" />
+                      <stop offset="65%" stop-color="#1a1d2a" />
+                      <stop offset="100%" stop-color="#11131b" />
+                    </linearGradient>
+                  </defs>
+                  <!-- Base line -->
+                  <rect x="28" y="96" width="304" height="4" rx="2" fill="#090b10" opacity="0.7" />
+                  <!-- Side body contour -->
+                  <path d="M32 95
+                           C36 62 76 32 146 22
+                           C218 12 276 28 318 68
+                           C326 76 330 86 328 95
+                           Z"
+                    fill="url(#sideShellGrad)" stroke="#3f4662" stroke-width="1.5" />
+                  <!-- Scroll wheel peeking above front edge -->
+                  <path d="M84 44 C92 34 114 27 128 32 L124 38 C111 35 95 39 88 47 Z" fill="#2c334a" stroke="var(--dpi-color)" stroke-width="1.2" opacity="0.9" pointer-events="none" />
+                  <!-- Side panel recessed groove -->
+                  <path d="M124 54 C162 42 204 42 246 53 L242 66 C202 56 164 56 128 67 Z" fill="#10121b" stroke="#2d3348" stroke-width="1" />
+                  <!-- Forward side button (index 4, closer to front/left) -->
+                  <path class="svg-hotspot" data-btn-index="4"
+                    d="M128 53 C148 47 168 45 186 45 L186 58 C168 58 148 60 130 65 Z"
+                    fill="#2f364e" stroke="#535d80" stroke-width="1.2" />
+                  <!-- Back side button (index 3, closer to rear/right) -->
+                  <path class="svg-hotspot" data-btn-index="3"
+                    d="M192 45 C210 45 226 48 242 53 L239 64 C224 60 209 58 192 58 Z"
+                    fill="#2f364e" stroke="#535d80" stroke-width="1.2" />
+                  <text x="157" y="81" text-anchor="middle" fill="#8b94b4" font-size="9.5" font-weight="600" letter-spacing="0.8" pointer-events="none">FWD</text>
+                  <text x="217" y="81" text-anchor="middle" fill="#8b94b4" font-size="9.5" font-weight="600" letter-spacing="0.8" pointer-events="none">BACK</text>
+                  <text x="58" y="84" fill="#5e6787" font-size="8.5" letter-spacing="1.2" pointer-events="none">FRONT</text>
+                </svg>
+              </div>
+            </div>
+          </div>
+
+          <aside class="inspector-panel">
+            <div class="inspector-header">
+              <span class="inspector-eyebrow">Selected Button</span>
+              <h2 id="inspector-btn-name">Left Click</h2>
+              <div class="inspector-current">
+                Assigned: <strong id="inspector-current-action">Left click</strong>
+              </div>
+            </div>
+
+            <div class="action-groups" id="action-groups"></div>
+
+            <div class="inspector-warning" id="left-click-warning" hidden>
+              Keep at least one button assigned to <strong>Left click</strong>.
+            </div>
+
+            <footer class="panel-footer">
+              <p class="feedback" id="buttons-feedback" role="status"></p>
+              <button type="button" class="btn btn-primary" id="apply-buttons-btn" disabled>Apply Buttons</button>
+            </footer>
+          </aside>
+        </div>
+      </section>
+
+      <!-- VIEW 2: PERFORMANCE -->
+      <section class="view" id="view-performance" aria-labelledby="perf-heading">
+        <header class="view-header">
+          <div>
+            <h1 id="perf-heading">Performance</h1>
+            <p class="view-sub">Tune DPI stages, indicator colors, sensor options, and polling rate.</p>
+          </div>
+        </header>
+
+        <div class="perf-grid">
+          <div class="card card-span">
+            <div class="card-header">
+              <div>
+                <h2>DPI Stages</h2>
+                <p>Click a bar to select the active stage. Values range from 50 to 22,000 DPI.</p>
+              </div>
+              <div class="preset-chips" id="dpi-quick-presets" aria-label="Quick DPI presets for active stage">
+                <button type="button" class="chip" data-dpi="400">400</button>
+                <button type="button" class="chip" data-dpi="800">800</button>
+                <button type="button" class="chip" data-dpi="1600">1600</button>
+                <button type="button" class="chip" data-dpi="3200">3200</button>
+                <button type="button" class="chip" data-dpi="6400">6400</button>
+              </div>
+            </div>
+
+            <div class="dpi-chart" id="dpi-chart" role="group" aria-label="DPI stages visualizer"></div>
+
+            <div class="stage-list" id="stage-list"></div>
+
+            <div class="sensor-grid">
+              <label class="toggle-card">
+                <div class="toggle-meta">
+                  <strong>Motion Sync</strong>
+                  <span>Aligns sensor reads with USB polling intervals.</span>
+                </div>
+                <input type="checkbox" class="switch" id="opt-motionSync">
+              </label>
+              <label class="toggle-card">
+                <div class="toggle-meta">
+                  <strong>Ripple Control</strong>
+                  <span>Reduces high-DPI jitter on fast flicks.</span>
+                </div>
+                <input type="checkbox" class="switch" id="opt-rippleControl">
+              </label>
+              <label class="toggle-card">
+                <div class="toggle-meta">
+                  <strong>Angle Snapping</strong>
+                  <span>Smooths tiny deviations along straight lines.</span>
+                </div>
+                <input type="checkbox" class="switch" id="opt-angleSnapping">
+              </label>
+            </div>
+
+            <footer class="panel-footer">
+              <p class="feedback" id="dpi-feedback" role="status"></p>
+              <button type="button" class="btn btn-primary" id="apply-dpi-btn" disabled>Apply Sensitivity</button>
+            </footer>
+          </div>
+
+          <div class="card card-span">
+            <div class="card-header">
+              <div>
+                <h2>Polling Rate</h2>
+                <p>Higher rates lower input latency. Lower rates conserve battery on 2.4 GHz.</p>
+              </div>
+            </div>
+            <div class="polling-grid" id="polling-grid" role="radiogroup" aria-label="Polling rate">
+              <button type="button" class="rate-tile" data-hz="125" role="radio" aria-checked="false">
+                <span class="rate-hz">125 Hz</span>
+                <span class="rate-ms">8.0 ms · Battery saver</span>
+              </button>
+              <button type="button" class="rate-tile" data-hz="250" role="radio" aria-checked="false">
+                <span class="rate-hz">250 Hz</span>
+                <span class="rate-ms">4.0 ms · Balanced</span>
+              </button>
+              <button type="button" class="rate-tile" data-hz="500" role="radio" aria-checked="false">
+                <span class="rate-hz">500 Hz</span>
+                <span class="rate-ms">2.0 ms · Responsive</span>
+              </button>
+              <button type="button" class="rate-tile is-selected" data-hz="1000" role="radio" aria-checked="true">
+                <span class="rate-hz">1000 Hz</span>
+                <span class="rate-ms">1.0 ms · Esports</span>
+              </button>
+            </div>
+            <footer class="panel-footer">
+              <p class="feedback" id="polling-feedback" role="status"></p>
+              <button type="button" class="btn btn-primary" id="apply-polling-btn" disabled>Apply Rate</button>
+            </footer>
+          </div>
+
+          <div class="card card-span">
+            <div class="card-header">
+              <div>
+                <h2>Click Response &amp; Sleep</h2>
+                <p>Button debounce controls how long a press must last to register. Keep at 4–8 ms for crisp clicks.</p>
+              </div>
+            </div>
+            <div class="debounce-grid" id="debounce-grid" role="radiogroup" aria-label="Button debounce time">
+              <button type="button" class="rate-tile" data-ms="4" role="radio" aria-checked="false">
+                <span class="rate-hz">4 ms</span>
+                <span class="rate-ms">Ultra-fast</span>
+              </button>
+              <button type="button" class="rate-tile is-selected" data-ms="8" role="radio" aria-checked="true">
+                <span class="rate-hz">8 ms</span>
+                <span class="rate-ms">Default</span>
+              </button>
+              <button type="button" class="rate-tile" data-ms="12" role="radio" aria-checked="false">
+                <span class="rate-hz">12 ms</span>
+                <span class="rate-ms">Balanced</span>
+              </button>
+              <button type="button" class="rate-tile" data-ms="16" role="radio" aria-checked="false">
+                <span class="rate-hz">16 ms</span>
+                <span class="rate-ms">Anti-double-click</span>
+              </button>
+              <button type="button" class="rate-tile" data-ms="20" role="radio" aria-checked="false">
+                <span class="rate-hz">20 ms</span>
+                <span class="rate-ms">Max stability</span>
+              </button>
+            </div>
+            <div class="sleep-row">
+              <span class="sleep-label">Sleep timer</span>
+              <div class="sleep-chips" id="sleep-grid" role="radiogroup" aria-label="Sleep timer">
+                <button type="button" class="chip" data-min="1" role="radio" aria-checked="false">1 min</button>
+                <button type="button" class="chip is-selected" data-min="3" role="radio" aria-checked="true">3 min</button>
+                <button type="button" class="chip" data-min="5" role="radio" aria-checked="false">5 min</button>
+                <button type="button" class="chip" data-min="10" role="radio" aria-checked="false">10 min</button>
+                <button type="button" class="chip" data-min="15" role="radio" aria-checked="false">15 min</button>
+                <button type="button" class="chip" data-min="30" role="radio" aria-checked="false">30 min</button>
+              </div>
+            </div>
+            <footer class="panel-footer">
+              <p class="feedback" id="debounce-feedback" role="status"></p>
+              <button type="button" class="btn btn-primary" id="apply-debounce-btn" disabled>Apply Response</button>
+            </footer>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 3: PROFILES -->
+      <section class="view" id="view-profiles" aria-labelledby="profiles-heading">
+        <header class="view-header">
+          <div>
+            <h1 id="profiles-heading">Profiles</h1>
+            <p class="view-sub">Store local presets offline and switch setups instantly.</p>
+          </div>
+          <div class="header-actions">
+            <button type="button" class="btn btn-ghost" id="btn-export-profile">Export JSON</button>
+            <button type="button" class="btn btn-ghost" id="btn-import-profile">Import JSON</button>
+            <input type="file" id="import-file-input" accept="application/json,.json" hidden>
+          </div>
+        </header>
+
+        <div class="card save-profile-card">
+          <input type="text" id="new-profile-name" placeholder="New profile name (e.g. Valorant, Editing)" maxlength="40" aria-label="New profile name">
+          <button type="button" class="btn btn-primary" id="btn-save-profile">Save Current Settings</button>
+        </div>
+
+        <h2 class="section-label">Built-in Presets</h2>
+        <div class="profiles-grid" id="builtin-profiles"></div>
+
+        <h2 class="section-label">Saved Profiles</h2>
+        <div class="profiles-grid" id="custom-profiles"></div>
+      </section>
+    </main>
+  </div>
+
+  <div class="toast-host" id="toast-host" aria-live="polite"></div>
+</body>
+</html>

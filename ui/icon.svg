@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1b2136"/>
+      <stop offset="55%" stop-color="#121624"/>
+      <stop offset="100%" stop-color="#0b0e18"/>
+    </linearGradient>
+    <linearGradient id="border" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#4e5e8a"/>
+      <stop offset="50%" stop-color="#2a334e"/>
+      <stop offset="100%" stop-color="#38e8ff" stop-opacity="0.55"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="38%" r="46%">
+      <stop offset="0%" stop-color="#38e8ff" stop-opacity="0.34"/>
+      <stop offset="65%" stop-color="#38e8ff" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#38e8ff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="body" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#39425f"/>
+      <stop offset="48%" stop-color="#202538"/>
+      <stop offset="100%" stop-color="#121521"/>
+    </linearGradient>
+    <linearGradient id="wheel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#7ef4ff"/>
+      <stop offset="50%" stop-color="#38e8ff"/>
+      <stop offset="100%" stop-color="#0fb6d6"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded square badge -->
+  <rect x="10" y="10" width="236" height="236" rx="54" fill="url(#bg)" stroke="url(#border)" stroke-width="5"/>
+
+  <!-- Subtle cyan ambient glow behind mouse -->
+  <ellipse cx="128" cy="116" rx="82" ry="90" fill="url(#glow)"/>
+
+  <!-- Mouse silhouette -->
+  <path d="M128 38
+           C163 38 184 62 186 102
+           L186 122
+           C187 136 182 152 185 170
+           C188 192 180 212 162 220
+           C151 225 140 227 128 227
+           C116 227 105 225 94 220
+           C76 212 68 192 71 170
+           C74 152 69 136 70 122
+           L70 102
+           C72 62 93 38 128 38Z"
+        fill="url(#body)" stroke="#62739e" stroke-width="4" stroke-linejoin="round"/>
+
+  <!-- LMB / RMB split seam -->
+  <path d="M128 40 L128 118" stroke="#0d101a" stroke-width="4" stroke-linecap="round"/>
+  <path d="M72 114 C94 123 112 125 128 125 C144 125 162 123 184 114" fill="none" stroke="#0d101a" stroke-width="3.5" stroke-linecap="round"/>
+
+  <!-- Scroll wheel cavity -->
+  <rect x="115" y="64" width="26" height="50" rx="11" fill="#0b0e18" stroke="#38e8ff" stroke-width="2" stroke-opacity="0.7"/>
+  <!-- Glowing cyan scroll wheel -->
+  <rect x="120" y="70" width="16" height="38" rx="8" fill="url(#wheel)"/>
+
+  <!-- DPI button dot -->
+  <circle cx="128" cy="138" r="5" fill="#38e8ff"/>
+
+  <!-- Minimal geometric G3 crest on palm -->
+  <path d="M128 164 L146 174 L146 194 L128 204 L110 194 L110 174 Z" fill="none" stroke="#38e8ff" stroke-width="3" stroke-opacity="0.85" stroke-linejoin="round"/>
+  <path d="M128 164 L128 184 M146 174 L128 184 M110 174 L128 184" fill="none" stroke="#38e8ff" stroke-width="2.5" stroke-opacity="0.7" stroke-linecap="round"/>
+</svg>

@@ -1,156 +1,148 @@
-# furycube-g3-linux-bridge
+# Furycube G3 Linux Control Center
 
-Use the official **Furycube G3 web driver on Linux**, with no Windows and no vendor app.
+Standalone, offline Linux desktop app for configuring the **Furycube G3** gaming mouse.
+It opens its own native window, talks directly to `/dev/hidraw`, and requests temporary
+device access through a Polkit (`pkexec`) password prompt when you click **Unlock Device**.
 
-> **Only for the Furycube G3, and only on Linux.**
-> This is not a general Furycube driver. It is hard-wired to the G3's USB ids, device id,
-> report layout and button table. Other Furycube mice (G1, G7 Pro, G9 Pro, ...) use different
-> ones and will not work. It also relies on Linux's `hidraw` interface and POSIX ACLs, so it
-> does not build on macOS or Windows (Windows already has the vendor's own helper).
+![Furycube G3 Control Center — Button Mapping](docs/screenshots/buttons.png)
 
-The Furycube G3 gaming mouse has no Linux driver. Its settings (DPI, button remapping, polling
-rate, lighting) are configured in a web page, [bk-gmice.com](https://www.bk-gmice.com), but that
-page only works if a Windows helper program is running on your machine and listening on
-`ws://localhost:10086`. `furycube-g3-linux-bridge` is a drop-in replacement for that helper. Run it, open
-the web driver in your browser, change settings, close it again. The settings are stored in the
-mouse itself and survive without the bridge running.
+> **Only for the Furycube G3 on Linux.**
+> USB IDs, report sizes, and button layouts are hard-wired for the Furycube G3 (`1d57:fa60`
+> 2.4 GHz receiver and `1d57:2266` wired cable). Other Furycube mice are not supported.
+> Because it relies on Linux `hidraw` and POSIX ACLs, it builds and runs on Linux only.
 
-```
-browser (bk-gmice.com)  <-- WebSocket -->  furycube-g3-linux-bridge  <-- /dev/hidraw -->  USB dongle  -->  mouse
-                                 ws://localhost:10086
-```
+> **Unofficial.** Not affiliated with or endorsed by Furycube or its OEM. Configuration is
+> written directly to the mouse's onboard memory and persists after closing the app.
 
-It is a single static Go binary with no dependencies.
+## Screenshots
 
-> Unofficial. Not affiliated with or endorsed by Furycube or its OEM. The bridge sends
-> configuration reports to your mouse's firmware; it only forwards the report types the web
-> driver uses for settings (see [Safety](#safety)), but you use it at your own risk.
+| DPI Stages & Sensor | Polling Rate, Debounce & Sleep |
+| --- | --- |
+| ![DPI Stages and Sensor Options](docs/screenshots/performance-dpi.png) | ![Polling Rate, Click Response and Sleep Timer](docs/screenshots/performance-polling-debounce.png) |
 
-> **Written entirely by AI.** All code, tests and documentation in this repository were written
-> by Claude (Anthropic's AI model, via Claude Code), working from the owner's instructions and
-> hardware. The owner tested it on a single G3 but has not audited every line. It runs briefly
-> as root and sends data to your mouse's firmware, so read the source (it is small) before
-> running it, and expect rough edges.
+| Profiles & Presets |
+| --- |
+| ![Profiles and Built-in Presets](docs/screenshots/profiles.png) |
 
-## Status
+## Features & Status
 
-Developed and tested against one G3 on Fedora (Linux 7.x), connected through its 2.4 GHz
-dongle.
-
-| Feature                                  | Status                                              |
-| ---------------------------------------- | --------------------------------------------------- |
-| Mouse + battery level shown in web UI    | Works                                               |
-| DPI stages and active stage              | Works (verified on hardware)                        |
-| Button remapping (e.g. back/forward to volume) | Works (verified on hardware)                  |
-| Polling rate, lighting, sleep time, macros | Forwarded the same way, not individually verified |
-| Wired mode (`1d57:2266`)                 | USB id taken from the vendor app, untested          |
-| Bluetooth mode                           | Not supported (no hidraw device to talk to)         |
-| Other Furycube / Inphic mice             | Not supported, only the G3 is wired up              |
-
-If you test another mode or setting, an issue or PR with the result is welcome.
+| Feature | Status |
+| --- | --- |
+| Connection status & battery level (2.4 GHz) | Works |
+| Interactive button remapping (8 inputs + side profile) | Works |
+| 6-stage DPI (`50–22,000`), RGB indicator colors, active stage | Works |
+| Sensor options (Motion Sync, Ripple Control, Angle Snapping) | Supported |
+| Button debounce (`4–20 ms`) & sleep timer (`1–30 min`) | Works |
+| Polling rate (`125 / 250 / 500 / 1,000 Hz`) | Supported (derived from X11 OEM layout) |
+| Local profiles, built-in presets, JSON import/export | Works (stored offline in `~/.local/share/furycube-g3`) |
+| Wired mode (`1d57:2266`) | Works (supports hot-switching with 2.4 GHz receiver) |
+| Bluetooth mode | Not supported (no `hidraw` config interface) |
+| General RGB lighting effects & macros | Not implemented |
 
 ## Requirements
 
-- Linux with `hidraw` (any current distribution). Builds for amd64 and arm64; only tested on amd64
-- `sudo`
-- A Chromium-based browser. The web driver is an `https` page that connects to `ws://localhost`;
-  Chromium allows that, Firefox may block it.
-- Go 1.22 or newer, only to build
+- Linux with `hidraw` (`amd64` or `arm64`)
+- `pkexec` (Polkit) for the **Unlock Device** password prompt, or `sudo`
+- Desktop window runtime (auto-detected in order):
+  1. **GTK 3 + WebKit2GTK** (`4.1` or `4.0`) loaded at runtime via `dlopen` (no `-devel` packages needed to build)
+  2. **Chromium-family browser** in standalone `--app` window mode (Chromium, Chrome, Brave, Vivaldi, Edge)
+  3. **Default browser** fallback (`xdg-open`)
+- Go 1.22+ (only required when building from source)
 
-## Build
+## Quick Start
 
-```sh
-git clone https://github.com/HeyDSN/furycube-g3-linux-bridge.git
-cd furycube-g3-linux-bridge
-CGO_ENABLED=0 go build -ldflags "-s -w" -o furycube-g3-linux-bridge .
-```
-
-Run the tests with `go test ./...`. They need no hardware.
-
-## Use
-
-1. Plug in the G3's 2.4 GHz dongle and wake the mouse by moving it.
-2. Start the bridge:
+1. Plug in the G3's 2.4 GHz receiver and wake the mouse by moving it.
+2. Run the app:
 
    ```sh
-   sudo ./furycube-g3-linux-bridge
+   ./furycube-g3-linux-bridge
    ```
 
-3. Open <https://www.bk-gmice.com> and pick the G3. Change DPI, buttons, and so on.
-4. Press `Ctrl-C` in the terminal when you are done.
+3. If the receiver needs permission, click **Unlock Device** in the top banner. Polkit (`pkexec`)
+   asks for your password and grants temporary POSIX ACL access to the mouse's `hidraw` node.
+4. Configure buttons, sensitivity, polling rate, debounce/sleep, or profiles, then click the
+   section's **Apply** button.
+5. Close the window when finished. Temporary permissions are restored automatically on exit.
 
-You will see log lines like `mouse attached on /dev/hidraw3` and `sent report 0x4 (56 bytes)`
-as it works. Add `-v` to log every frame exchanged with the web page.
-
-### Why sudo, and what it does
-
-`/dev/hidraw*` nodes are root-only. Running under `sudo` splits the program in two:
-
-- A short-lived **root parent** that only gives your user read/write access to the mouse's
-  hidraw node, using a temporary POSIX ACL, and restores the previous permissions when the
-  program exits.
-- A **child process running as your own user** that does everything else, including listening on
-  port 10086. The network-facing part never runs as root.
-
-Nothing is installed, and no permission outlives the run. If you start it from a root shell
-instead of through `sudo`, pass `-user NAME` to say whom to serve.
+All assets are embedded in the binary and work completely offline. Running with
+`sudo ./furycube-g3-linux-bridge` is also supported: the root parent restores your user's
+Wayland/X11 environment variables and drops privileges before opening the window.
 
 ### Flags
 
-| Flag                    | Meaning                                                              |
-| ----------------------- | -------------------------------------------------------------------- |
-| `-v`                    | Log every frame to and from the web page                             |
-| `-allow-origin A,B`     | Extra browser Origins allowed to connect (default: bk-gmice.com and localhost) |
-| `-user NAME`            | When started as root, the user to run the bridge as                  |
+| Flag | Meaning |
+| --- | --- |
+| `-web` | Serve the panel at `http://localhost:10086/` instead of opening a standalone window |
+| `-v` | Log HID ACKs, write timeouts, and window fallback diagnostics |
+| `-user NAME` | When started as root without `sudo`, specify which user runs the app |
 
-## Safety
+## Build & Test
 
-- The bridge listens on loopback only (`127.0.0.1` and `::1`, port 10086).
-- It rejects WebSocket connections from any browser Origin other than the web driver's own site
-  (or localhost), so a random website cannot send commands to your mouse through it.
-- It forwards only the configuration reports the G3 page uses: DPI, lighting/sleep, polling
-  rate, buttons, macros and one control report (`0x04 0x05 0x06 0x08 0x09 0x0C`). Calibration and
-  firmware-related reports are refused.
-- Reports are cut or zero-padded to the exact size the device's report descriptor declares.
+Standard build (includes native GTK3 + WebKit2GTK window support via runtime `dlopen`, with zero
+direct GTK/WebKit link dependencies):
+
+```sh
+go build -ldflags "-s -w" -o furycube-g3-linux-bridge .
+```
+
+Static build without CGO (uses Chromium `--app` window or browser fallback):
+
+```sh
+CGO_ENABLED=0 go build -ldflags "-s -w" -o furycube-g3-linux-bridge .
+```
+
+Run tests (no hardware required):
+
+```sh
+go test ./...
+```
+
+## Security & Reliability
+
+- **Least-privilege permissions.** `/dev/hidraw*` nodes are normally root-only. The app runs its
+  UI and HTTP server unprivileged; only the minimal `-acl-helper` child runs as root via `pkexec`
+  (or the parent process under `sudo`) to grant a temporary POSIX ACL for your UID, revoking it
+  as soon as the app exits.
+- **Loopback-only local server.** Listens exclusively on `127.0.0.1:10086` and `[::1]:10086`
+  with strict `Host`/`Origin` validation and `Content-Security-Policy: default-src 'self'`.
+- **Strict report allow-list.** Only forwards configuration report IDs (`0x04`, `0x05`, `0x06`,
+  `0x08`, `0x09`, `0x0C`). Bootloader, calibration, and unknown reports (`0x10`, `0xA0`, `0x22`,
+  etc.) are refused.
+- **Serialized, ACK-paced writes.** Every HID write waits for the receiver's `0x50` ACK and
+  enforces a cooldown gap so rapid multi-step updates (such as **Load & Apply**) do not
+  overwrite the receiver's shared feature buffer mid-transfer.
 
 ## Limitations
 
-- **No read-back.** The mouse cannot be asked for its current settings through this bridge. For
-  the G3 the web driver does not ask either; it keeps its own state in the browser's
-  `localStorage`. After the mouse is reset (or used on another machine), the page can show
-  values that differ from what the mouse holds until you apply each setting again.
-- The web driver and its setting layouts are the vendor's; this project does not modify them.
-- Only one program should talk to the mouse's config interface at a time. Do not run the
-  bridge together with the vendor's helper.
+- Settings read-back is not wired into the UI. The panel starts from defaults and stores your
+  applied configuration and profiles locally in `~/.local/share/furycube-g3`. Changes made on
+  another machine or via a hardware reset are not automatically mirrored.
+- Keep at least one button mapped to **Left click** (enforced by both the UI and backend).
+- Only one configurator should access the mouse's vendor `hidraw` interface at a time.
 
 ## Troubleshooting
 
-| Symptom                                           | Fix                                                              |
-| ------------------------------------------------- | ---------------------------------------------------------------- |
-| Web page says the driver is not installed         | The bridge is not running, or the browser blocks `ws://localhost` (try Chromium) |
-| `listen ...: address already in use`              | Another helper is on port 10086, stop it                         |
-| `cannot open /dev/hidraw3: permission denied`     | Start with `sudo`                                                |
-| Bridge runs but the mouse never appears           | Wake the mouse by moving it; check the dongle is the `1d57:fa60` device in `lsusb` |
-| A setting seems ignored                           | Run with `-v` and check a `sent report 0x..` line follows the click |
+| Symptom | Fix |
+| --- | --- |
+| Banner shows **Device permission required** | Click **Unlock Device** and confirm the Polkit prompt (or run with `sudo`) |
+| `pkexec not found` | Run with `sudo ./furycube-g3-linux-bridge`, or install Polkit / add a `udev` rule for `1d57:fa60` & `1d57:2266` |
+| Status stays **Disconnected** or **Wake mouse** | Check the 2.4 GHz receiver (`1d57:fa60`) with `lsusb` and move the mouse to wake it |
+| `could not listen on port 10086` | Another instance is already running; close it first |
+| Window falls back to browser | Ensure `libwebkit2gtk-4.1.so.0` (or `4.0`) or a Chromium-family browser is installed, or run with `-v` to inspect fallback logs |
 
-## How it works
+## Project Layout
 
-The vendor's web page sends hex-encoded frames over a WebSocket, and its Windows helper turns
-them into HID feature reports. This project was built by reading the web driver's JavaScript
-and capturing the reports the vendor's Windows app sends, then reproducing both sides. The wire
-formats are written down in [docs/PROTOCOL.md](docs/PROTOCOL.md).
-
-## Project layout
-
-| File           | Contents                                                              |
-| -------------- | --------------------------------------------------------------------- |
-| `main.go`      | WebSocket server, web driver protocol, hotplug handling              |
-| `hid.go`       | Device discovery, HID report descriptor parsing, `HIDIOCSFEATURE`    |
-| `ws.go`        | Minimal RFC 6455 WebSocket server (standard library only)            |
-| `broker.go`    | Root parent for `sudo`: runs the bridge unprivileged                  |
-| `acl.go`       | Temporary per-user ACL on the hidraw node, and its restore           |
-| `*_test.go`    | Tests; no hardware needed                                            |
+| Path | Contents |
+| --- | --- |
+| `main.go` | CLI entry point, device monitor, serialized ACK-paced HID writer |
+| `gui.go` | Local HTTP API, report encoders (`0x04`, `0x05`, `0x06`, `0x08`), embedded UI server |
+| `ui/` | Control Center frontend (`index.html`, `style.css`, `app.js`) and app icons (`icon.svg`, `icon.png`) |
+| `window.go`, `window_webkit*.go` | Cross-distro window launcher (GTK3 + WebKit2GTK `dlopen`, Chromium `--app`, XDG icon setup) |
+| `hid.go` | `/sys/class/hidraw` discovery, report descriptor parser, `HIDIOCSFEATURE` wrapper |
+| `broker.go`, `acl.go` | `pkexec -acl-helper` / `sudo` broker and temporary POSIX ACL grant/revoke |
+| `docs/PROTOCOL.md` | Furycube G3 HID protocol notes |
+| `*_test.go` | Unit tests (no hardware required) |
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+MIT — see [LICENSE](LICENSE).

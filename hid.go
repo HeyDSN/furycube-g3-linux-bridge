@@ -9,13 +9,13 @@ import (
 	"unsafe"
 )
 
-// Connection method byte the web driver expects in every frame.
+// Connection method identifier used for the receiver and wired cable.
 const (
 	connWired    = 0x80
 	connWireless = 0x81
 )
 
-// USB ids seen in the vendor's Windows app: dongle (2.4G) and cable.
+// USB IDs for the Furycube G3 2.4 GHz receiver and wired mode.
 var knownDevices = map[string]byte{
 	"00001D57:0000FA60": connWireless,
 	"00001D57:00002266": connWired,
@@ -100,7 +100,7 @@ func findDevice(sysRoot string) *deviceInfo {
 			continue
 		}
 		sizes := featureSizes(desc)
-		if sizes[0x04] == 56 && sizes[0x08] == 59 {
+		if (sizes[0x04] == 56 || sizes[0x04] == 52) && sizes[0x08] == 59 {
 			return &deviceInfo{path: "/dev/" + filepath.Base(node), conn: conn, sizes: sizes}
 		}
 	}
